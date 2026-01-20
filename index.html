@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ultimate Hash Decoder</title>
+<style>
+body{margin:0;height:100vh;display:flex;justify-content:center;align-items:center;background:#0f0f0f;font-family:Arial;color:#eee}
+.tool{width:380px;background:#1b1b1b;border-radius:12px;padding:14px;box-shadow:0 0 20px rgba(0,0,0,.6)}
+h3{margin:0 0 6px;color:#4caf50;text-align:center}
+.sub{font-size:12px;color:#aaa;text-align:center;margin-bottom:8px}
+input,button,select{width:100%;padding:9px;border-radius:6px;border:1px solid #333;background:#000;color:#0f0;font-size:13px}
+button{background:#4caf50;color:#000;font-weight:bold;cursor:pointer}
+.row{display:flex;gap:6px;margin-top:6px}
+.small{font-size:11px;color:#aaa}
+.res{margin-top:8px;font-size:13px;line-height:1.4}
+.ok{color:#4caf50}.err{color:#ff5252}.info{color:#ff9800}
+.progress{margin-top:6px;font-size:11px;color:#aaa}
+</style>
+</head>
+<body>
+<div class="tool">
+  <h3>ULTIMATE HASH DECODER</h3>
+  <div class="sub">MD5 • SHA1 • SHA256</div>
+
+  <input id="hash" placeholder="Nhập hash (32 / 40 / 64 ký tự)">
+  <div class="row">
+    <input type="file" id="wordlist" accept=".txt">
+    <select id="bfMode">
+      <option value="off">Bruteforce: OFF</option>
+      <option value="num">Bruteforce: Số</option>
+      <option value="az">Bruteforce: a–z</option>
+    </select>
+  </div>
+  <div class="row">
+    <select id="bfLimit">
+      <option value="10000">Giới hạn BF: 10k</option>
+      <option value="50000">50k</option>
+      <option value="100000">100k</option>
+    </select>
+    <select id="online">
+      <option value="off">Lookup online: OFF</option>
+      <option value="on">Lookup online: ON</option>
+    </select>
+  </div>
+
+  <button onclick="start()">GIẢI HASH</button>
+  <div id="out" class="res info">Chờ nhập hash…</div>
+  <div id="prog" class="progress"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+<script>
+const PROXY_URL = ""; // <-- dán proxy riêng của bạn nếu bật lookup online
+
+const dictBase = [
+  "1","12","123","1234","12345","123456","1234567","12345678",
+  "admin","administrator","password","passwd","qwerty",
+  "sunwin","taixiu","tai","xiu",
+  "111111","222222","333333","000000",
+  "abc","abcd","abc123","iloveyou"
+];
+
+function detect(h){ if(h.length===32) return "MD5"; if(h.length===40) return "SHA1"; if(h.length===64) return "SHA256"; return null;}
+function H(type,s){ return type==="MD5"?CryptoJS.MD5(s).toString():type==="SHA1"?CryptoJS.SHA1(s).toString():CryptoJS.SHA256(s).toString(); }
+
+async function start(){
+  const h=document.getElementById("hash").value.trim().toLowerCase();
+  const out=document.getElementById("out"), prog=document.getElementById("prog");
+  const type=detect(h);
+  if(!type){ out.className="res err"; out.textContent="Hash không hợp lệ"; return; }
+  out.className="res info"; out.textContent=`Đang giải ${type}…`; prog.textContent="";
+
+  // 1) Dictionary base
+  for(const w of dictBase){ if(H(type,w)===h){ out.className="res ok"; out.innerHTML=`✅ Tìm thấy: <b>${w}</b> (base)`; return; } }
+
+  // 2) Upload wordlist
+  const f=document.getElementById("wordlist").files[0];
+  if(f){
+    const text=await f.text(); const lines=text.split(/\r?\n/);
+    let i=0;
+    for(const w of lines){ if(!w) continue; i++; if(H(type,w)===h){ out.className="res ok"; out.innerHTML=`✅ Tìm thấy: <b>${w}</b> (wordlist)`; return; }
+      if(i%1000===0) prog.textContent=`Wordlist: ${i}/${lines.length}`;
+    }
+  }
+
+  // 3) Bruteforce (giới hạn)
+  const mode=document.getElementById("bfMode").value;
+  const limit=parseInt(document.getElementById("bfLimit").value,10);
+  if(mode!=="off"){
+    const chars = mode==="num"?"0123456789":"abcdefghijklmnopqrstuvwxyz";
+    let cnt=0;
+    // độ dài 1–4 (web-friendly)
+    for(let len=1;len<=4;len++){
+      const stack=[...Array(len)].map(()=>0);
+      while(true){
+        const s=stack.map(i=>chars[i]).join("");
+        cnt++; if(H(type,s)===h){ out.className="res ok"; out.innerHTML=`✅ Tìm thấy: <b>${s}</b> (bruteforce)`; return; }
+        prog.textContent=`Bruteforce: ${cnt}/${limit}`;
+        if(cnt>=limit) break;
+        let p=len-1; while(p>=0 && ++stack[p]===chars.length){ stack[p]=0; p--; }
+        if(p<0) break;
+      }
+      if(cnt>=limit) break;
+    }
+  }
+
+  // 4) Lookup online (qua proxy riêng)
+  if(document.getElementById("online").value==="on" && PROXY_URL){
+    try{
+      const r=await fetch(`${PROXY_URL}?hash=${h}&type=${type}`);
+      const j=await r.json();
+      if(j && j.plain){ out.className="res ok"; out.innerHTML=`✅ Tìm thấy: <b>${j.plain}</b> (online)`; return; }
+    }catch(e){}
+  }
+
+  out.className="res err"; out.textContent=`❌ Không tìm thấy (${type})`;
+}
+</script>
+</body>
+</html>
